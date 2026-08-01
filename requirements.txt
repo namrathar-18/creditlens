@@ -1,0 +1,15 @@
+# Serving dependencies. Versions are pinned to what the model was trained
+# against — scikit-learn and xgboost in particular, because artifacts/model.joblib
+# is unpickled against them at start-up.
+fastapi==0.141.1
+uvicorn[standard]==0.52.0
+streamlit==1.60.0
+pandas==2.3.3
+numpy==2.4.6
+scikit-learn==1.9.0
+xgboost==3.3.0
+scipy==1.18.0
+plotly==6.9.0
+httpx==0.28.1
+joblib==1.5.3
+pydantic==2.13.4

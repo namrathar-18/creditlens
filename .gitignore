@@ -1,0 +1,22 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Raw data is redistributed by UCI, not by this repo.
+data/raw/
+*.xls
+*.zip
+
+# Local experiment tracking
+mlflow.db
+mlruns/
+
+# Local run logs
+*.log
+
+.env
+.DS_Store
+.streamlit/secrets.toml

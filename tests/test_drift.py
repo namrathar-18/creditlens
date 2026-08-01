@@ -1,0 +1,86 @@
+"""Drift detection must stay quiet on stable data and fire on real shifts."""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from creditlens.drift import PSI_ALERT, build_reference, drift_report
+
+
+@pytest.fixture(scope="module")
+def reference():
+    rng = np.random.default_rng(7)
+    n = 5000
+    frame = pd.DataFrame(
+        {
+            "util_mean": rng.beta(2, 5, n),
+            "limit_bal": rng.lognormal(11.5, 0.6, n),
+            "delinq_max": rng.poisson(0.4, n).clip(0, 9),
+            "education": rng.choice(["University", "Graduate school", "High school"], n),
+            "revolver_type": rng.choice(["Transactor", "Heavy revolver", "Moderate revolver"], n),
+        }
+    )
+    # build_reference only reads the configured columns it knows about.
+    return build_reference(frame.reindex(columns=_ref_columns(), fill_value=0.0)), frame
+
+
+def _ref_columns():
+    from creditlens import config
+
+    return config.NUMERIC_COLS + config.CATEGORICAL_COLS
+
+
+def test_same_distribution_reports_ok(reference):
+    ref, frame = reference
+    rng = np.random.default_rng(8)
+    fresh = pd.DataFrame(
+        {
+            "util_mean": rng.beta(2, 5, 3000),
+            "limit_bal": rng.lognormal(11.5, 0.6, 3000),
+            "delinq_max": rng.poisson(0.4, 3000).clip(0, 9),
+        }
+    )
+    report = drift_report(ref, fresh)
+    assert report["overall_status"] == "ok"
+    assert report["n_rows"] == 3000
+
+
+def test_shifted_numeric_feature_alerts(reference):
+    ref, _ = reference
+    rng = np.random.default_rng(9)
+    shifted = pd.DataFrame(
+        {
+            "util_mean": rng.beta(8, 2, 3000),  # utilization pushed far higher
+        }
+    )
+    report = drift_report(ref, shifted)
+    assert report["overall_status"] == "alert"
+    worst = report["features"][0]
+    assert worst["feature"] == "util_mean"
+    assert worst["psi"] >= PSI_ALERT
+    assert worst["ks_pvalue"] < 0.01
+
+
+def test_categorical_shift_is_detected(reference):
+    ref, _ = reference
+    skewed = pd.DataFrame({"education": ["High school"] * 2000})
+    report = drift_report(ref, skewed)
+    education = next(f for f in report["features"] if f["feature"] == "education")
+    assert education["type"] == "categorical"
+    assert education["psi"] >= PSI_ALERT
+    assert education["ks_pvalue"] is None
+
+
+def test_features_ranked_by_severity(reference):
+    ref, _ = reference
+    rng = np.random.default_rng(10)
+    batch = pd.DataFrame(
+        {
+            "util_mean": rng.beta(8, 2, 2000),
+            "limit_bal": rng.lognormal(11.5, 0.6, 2000),
+        }
+    )
+    psis = [f["psi"] for f in drift_report(ref, batch)["features"]]
+    assert psis == sorted(psis, reverse=True)
