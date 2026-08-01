@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+          pip install --no-deps -e .
+
+      - name: Lint
+        run: ruff check src tests app
+
+      - name: Format check
+        run: ruff format --check src tests app
+
+      - name: Test
+        run: pytest -q
+
+      - name: Verify the shipped model still loads and scores
+        run: |
+          python - <<'PY'
+          from creditlens import service
+          bundle = service.load_bundle()
+          samples = service.sample_applicants()
+          row = {k: v for k, v in samples[0].items() if k != "_risk"}
+          out = service.score(row)
+          assert 0.0 <= out["probability_of_default"] <= 1.0, out
+          auc = bundle["metrics"]["xgboost_calibrated"]["roc_auc"]
+          assert auc > 0.75, f"shipped model regressed: ROC-AUC {auc}"
+          print(f"OK — ROC-AUC {auc:.4f}, sample scored at {out['probability_of_default']:.4f}")
+          PY
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t creditlens:ci .
+      - name: Boot the container and hit the API
+        run: |
+          docker run -d --name creditlens -p 7860:7860 creditlens:ci
+          for i in $(seq 1 45); do
+            if curl -sf http://127.0.0.1:7860 >/dev/null; then echo "UI up"; break; fi
+            sleep 2
+          done
+          docker exec creditlens curl -sf http://127.0.0.1:8000/health | tee /dev/stderr | grep -q '"model_loaded":true'
+          docker rm -f creditlens

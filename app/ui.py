@@ -2,19 +2,33 @@
 
 Talks to the FastAPI service over HTTP so the deployed UI exercises the same
 contract an external consumer would.
+
+Single-process hosts (Streamlit Community Cloud) cannot run a second service, so
+if the API is not already answering, it is started in a background thread inside
+this process. The UI still speaks HTTP either way — the transport is identical,
+only the process layout differs.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import sys
+import threading
+import time
+from pathlib import Path
 
 import httpx
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-API = os.getenv("CREDITLENS_API", "http://127.0.0.1:8000")
+# Importable without `pip install -e .` (Streamlit Cloud runs the file directly).
+SRC = Path(__file__).resolve().parents[1] / "src"
+if SRC.is_dir() and str(SRC) not in sys.path:
+    sys.path.insert(0, str(SRC))
+
+EXTERNAL_API = os.getenv("CREDITLENS_API", "http://127.0.0.1:8000")
 TIMEOUT = 30.0
 
 st.set_page_config(page_title="CreditLens", page_icon="◈", layout="wide")
@@ -44,12 +58,56 @@ def post(path: str, payload: dict):
     return httpx.post(f"{API}{path}", json=payload, timeout=TIMEOUT).json()
 
 
-try:
-    health = get("/health")
-except Exception as exc:  # noqa: BLE001
-    st.error(f"Cannot reach the CreditLens API at {API} — {exc}")
+def _api_ready(base: str, timeout: float = 2.0) -> bool:
+    try:
+        return bool(httpx.get(f"{base}/health", timeout=timeout).json().get("model_loaded"))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+@st.cache_resource(show_spinner="Starting the scoring service…")
+def resolve_api() -> str | None:
+    """Use an already-running API, otherwise start one in this process.
+
+    The embedded server takes an OS-assigned free port rather than a fixed one,
+    so an unrelated service occupying 8000 cannot break the console. The socket
+    is bound before the thread starts, which also removes the race between
+    picking a port and listening on it.
+    """
+    if _api_ready(EXTERNAL_API):
+        return EXTERNAL_API
+
+    import socket
+
+    import uvicorn
+
+    from creditlens.api import app as api_app
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+
+    server = uvicorn.Server(uvicorn.Config(api_app, log_level="warning"))
+    threading.Thread(target=lambda: server.run(sockets=[sock]), daemon=True).start()
+
+    base = f"http://127.0.0.1:{port}"
+    for _ in range(60):
+        if _api_ready(base, timeout=1.5):
+            return base
+        time.sleep(0.5)
+    return None
+
+
+API = resolve_api()
+if API is None:
+    st.error(
+        "The scoring service did not start. If you are running locally, launch it with "
+        "`uvicorn creditlens.api:app --port 8000`, or set CREDITLENS_API to point at it."
+    )
     st.stop()
 
+health = get("/health")
 if not health.get("model_loaded"):
     st.error("Model artifacts missing. Run `python -m creditlens.train` first.")
     st.stop()
