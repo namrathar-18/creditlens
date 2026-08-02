@@ -11,7 +11,6 @@ Built end-to-end in Python: data contract → feature engineering → tuned mode
 threshold policy → FastAPI service → Streamlit console → Docker → CI.
 
 ---
-## Live Demo: https://creditlens.onrender.com/
 
 ## Results
 
