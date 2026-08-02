@@ -14,9 +14,23 @@ PSI_WARN = 0.1
 KS_SAMPLE = 2000  # rows kept per feature for the KS test; capped at len(df)
 
 
+def _proportions(counts: np.ndarray, eps: float) -> np.ndarray:
+    """Normalise counts to proportions, then floor them.
+
+    The floor has to land on the proportion, not the count: flooring a count
+    leaves the bin's share at eps/total, which shrinks as the batch grows and
+    makes the PSI of an identical distribution depend on sample size.
+    """
+    counts = np.asarray(counts, dtype=float)
+    total = counts.sum()
+    if total <= 0:
+        return np.full(counts.shape, 1.0 / len(counts))
+    return np.clip(counts / total, eps, None)
+
+
 def _psi(expected: np.ndarray, actual: np.ndarray, eps: float = 1e-4) -> float:
-    e = np.clip(expected, eps, None) / expected.sum()
-    a = np.clip(actual, eps, None) / max(actual.sum(), eps)
+    e = _proportions(expected, eps)
+    a = _proportions(actual, eps)
     return float(np.sum((a - e) * np.log(a / e)))
 
 

@@ -73,6 +73,30 @@ def test_categorical_shift_is_detected(reference):
     assert education["ks_pvalue"] is None
 
 
+def test_psi_is_invariant_to_batch_size():
+    """The same distribution shape must score the same PSI at any scale."""
+    from creditlens.drift import _psi
+
+    expected = np.array([1000.0, 1000.0, 1000.0, 1000.0])
+    actual = np.array([1000.0, 1000.0, 1000.0, 0.0])  # one empty bin
+
+    full = _psi(expected, actual)
+    hundredth = _psi(expected / 100.0, actual / 100.0)
+
+    assert full == pytest.approx(hundredth, rel=1e-9)
+
+
+def test_psi_is_zero_for_identical_distributions():
+    counts = np.array([500.0, 300.0, 200.0])
+    assert _psi_of(counts, counts) == pytest.approx(0.0, abs=1e-12)
+
+
+def _psi_of(a, b):
+    from creditlens.drift import _psi
+
+    return _psi(a, b)
+
+
 def test_reference_builds_on_dataset_smaller_than_ks_sample():
     """A short training frame must not blow up the KS sample draw."""
     rng = np.random.default_rng(11)
