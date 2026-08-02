@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           # Must match the Dockerfile: scikit-learn 1.9 / xgboost 3.3 / numpy 2.4
           # ship cp314 wheels only, and the shipped artifacts unpickle against them.
