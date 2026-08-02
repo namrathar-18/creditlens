@@ -10,7 +10,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - uses: actions/setup-python@v5
         with:
@@ -52,15 +52,28 @@ jobs:
   docker:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Build image
         run: docker build -t creditlens:ci .
       - name: Boot the container and hit the API
         run: |
           docker run -d --name creditlens -p 7860:7860 creditlens:ci
-          for i in $(seq 1 45); do
-            if curl -sf http://127.0.0.1:7860 >/dev/null; then echo "UI up"; break; fi
+
+          # Wait for Streamlit on the published port (curl here is the runner's).
+          for _ in $(seq 1 45); do
+            curl -sf http://127.0.0.1:7860 >/dev/null && break
             sleep 2
           done
-          docker exec creditlens curl -sf http://127.0.0.1:8000/health | tee /dev/stderr | grep -q '"model_loaded":true'
+          curl -sf http://127.0.0.1:7860 >/dev/null || { docker logs creditlens; exit 1; }
+          echo "UI is serving"
+
+          # The API is container-internal, and the slim image has no curl —
+          # so probe it with httpx, which the app already depends on.
+          docker exec creditlens python -c "
+          import sys, httpx
+          body = httpx.get('http://127.0.0.1:8000/health', timeout=10).json()
+          print(body)
+          sys.exit(0 if body.get('model_loaded') else 1)
+          " || { docker logs creditlens; exit 1; }
+
           docker rm -f creditlens
