@@ -1,7 +1,10 @@
 # CreditLens — single image running the FastAPI service and the Streamlit console.
 # Hugging Face Spaces exposes exactly one port (7860), so Streamlit is the public
 # surface and the API listens on 8000 inside the container.
-FROM python:3.12-slim
+# 3.14 is not incidental: scikit-learn 1.9 / xgboost 3.3 / numpy 2.4 publish
+# cp314 wheels only, and artifacts/model.joblib is unpickled against them.
+# Pinning the interpreter here is what makes the image reproducible.
+FROM python:3.14-slim
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \

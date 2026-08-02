@@ -14,7 +14,9 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          # Must match the Dockerfile: scikit-learn 1.9 / xgboost 3.3 / numpy 2.4
+          # ship cp314 wheels only, and the shipped artifacts unpickle against them.
+          python-version: "3.14"
           cache: pip
           cache-dependency-path: requirements-dev.txt
 

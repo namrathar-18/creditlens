@@ -1,0 +1,20 @@
+# One-click deploy: https://render.com -> New -> Blueprint -> pick this repo.
+# Docker is used rather than a native Python runtime because the shipped model
+# is unpickled against cp314-only wheels; the image pins the interpreter.
+services:
+  - type: web
+    name: creditlens
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: singapore
+    healthCheckPath: /
+    autoDeploy: true
+    envVars:
+      # Streamlit binds whatever Render assigns; start.sh reads $PORT.
+      - key: PORT
+        value: 10000
+      # Optional: set in the Render dashboard to have adverse-action notices
+      # written by Gemini. Without it the deterministic template is used.
+      - key: GEMINI_API_KEY
+        sync: false
