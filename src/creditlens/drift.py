@@ -11,6 +11,7 @@ from creditlens import config
 PSI_BINS = 10
 PSI_ALERT = 0.2  # industry rule of thumb: >0.2 = significant shift
 PSI_WARN = 0.1
+KS_SAMPLE = 2000  # rows kept per feature for the KS test; capped at len(df)
 
 
 def _psi(expected: np.ndarray, actual: np.ndarray, eps: float = 1e-4) -> float:
@@ -28,7 +29,9 @@ def build_reference(df: pd.DataFrame) -> dict:
         ref["numeric"][col] = {
             "edges": [float(x) for x in edges],
             "counts": [int(c) for c in counts],
-            "values_sample": [float(x) for x in df[col].sample(2000, random_state=0)],
+            "values_sample": [
+                float(x) for x in df[col].sample(min(len(df), KS_SAMPLE), random_state=0)
+            ],
         }
     for col in config.CATEGORICAL_COLS:
         vc = df[col].value_counts()

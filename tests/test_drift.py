@@ -73,6 +73,25 @@ def test_categorical_shift_is_detected(reference):
     assert education["ks_pvalue"] is None
 
 
+def test_reference_builds_on_dataset_smaller_than_ks_sample():
+    """A short training frame must not blow up the KS sample draw."""
+    rng = np.random.default_rng(11)
+    n = 500  # deliberately below KS_SAMPLE
+    small = pd.DataFrame(
+        {col: rng.normal(50, 10, n) for col in _ref_columns()},
+    )
+    for col in _ref_columns():
+        from creditlens import config
+
+        if col in config.CATEGORICAL_COLS:
+            small[col] = rng.choice(["a", "b"], n)
+
+    ref = build_reference(small)
+
+    for col, entry in ref["numeric"].items():
+        assert len(entry["values_sample"]) == n, col
+
+
 def test_features_ranked_by_severity(reference):
     ref, _ = reference
     rng = np.random.default_rng(10)
